@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>概率五子棋</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- 大厅 -->
+  <div id="lobby" class="lobby">
+    <div class="lobby-card">
+      <h1>概率五子棋</h1>
+      <p class="subtitle">公网双人联机 · 落子颜色按概率揭晓</p>
+
+      <section class="lobby-section">
+        <h2>创建房间</h2>
+        <div class="setting-row">
+          <label for="lobbySize">棋盘大小（9-25）</label>
+          <input id="lobbySize" type="number" min="9" max="25" value="15" />
+        </div>
+        <button id="createRoomBtn" class="btn primary block-btn">创建房间</button>
+      </section>
+
+      <div class="divider"><span>或</span></div>
+
+      <section class="lobby-section">
+        <h2>加入房间</h2>
+        <input
+          id="joinCodeInput"
+          class="code-input"
+          type="text"
+          maxlength="6"
+          autocomplete="off"
+          spellcheck="false"
+          placeholder="输入 6 位房间号"
+        />
+        <button id="joinRoomBtn" class="btn primary block-btn">加入房间</button>
+      </section>
+
+      <p id="lobbyError" class="lobby-error" aria-live="polite"></p>
+      <p class="lobby-note">房主执黑先手，加入者执白。把房间号告诉对方即可一起下棋。</p>
+    </div>
+  </div>
+
+  <!-- 对局界面 -->
+  <div id="app" class="app hidden">
+    <header class="header">
+      <div>
+        <h1>概率五子棋</h1>
+        <p class="subtitle">公网双人联机 · 落子颜色按概率揭晓</p>
+      </div>
+      <div class="header-actions">
+        <span class="room-chip">房间号 <strong id="roomCodeText">------</strong></span>
+        <button id="copyRoomBtn" class="btn">复制房间号</button>
+        <button id="restartBtn" class="btn primary">重新开始</button>
+        <button id="leaveRoomBtn" class="btn danger" type="button">退出房间</button>
+      </div>
+    </header>
+
+    <div class="main">
+      <aside class="panel">
+        <section class="card">
+          <h2>对局状态</h2>
+          <div class="status-row">
+            <span class="label">当前回合</span>
+            <span id="turnBadge" class="turn-badge black">黑方</span>
+          </div>
+          <div class="status-row">
+            <span class="label">你的身份</span>
+            <span id="roleBadge" class="role-badge">黑方</span>
+          </div>
+          <div id="message" class="message" aria-live="polite">等待对方加入…</div>
+        </section>
+
+        <section class="card">
+          <h2>落子选择</h2>
+          <p class="hint" id="choiceHint">等待对方加入后开始。</p>
+          <div class="piece-choices">
+            <button id="choice90" class="choice-btn" type="button">
+              <span class="choice-title" id="choice90Title">90% 黑棋</span>
+              <span class="choice-desc" id="choice90Desc">实际为黑色的概率 90%</span>
+            </button>
+            <button id="choice70" class="choice-btn" type="button">
+              <span class="choice-title" id="choice70Title">70% 黑棋</span>
+              <span class="choice-desc" id="choice70Desc">实际为黑色的概率 70%</span>
+            </button>
+          </div>
+          <p class="rule-note" id="ruleNote">规则：同一方的 90% 和 70% 棋子必须轮流下（首手可任选）。</p>
+        </section>
+
+        <section class="card">
+          <h2>操作</h2>
+          <div class="actions">
+            <button id="revealBtn" class="btn warn" type="button">揭晓</button>
+            <button id="undoBtn" class="btn" type="button">悔棋</button>
+          </div>
+          <p class="hint small" id="actionHint">落子后：再点一次同一位置结束回合，或点“揭晓”判定。</p>
+        </section>
+
+        <section class="card">
+          <h2>房间信息</h2>
+          <div class="info-row">
+            <span class="label">房间号</span>
+            <strong id="roomCodeInfo">------</strong>
+          </div>
+          <div class="info-row">
+            <span class="label">棋盘</span>
+            <span id="roomSizeInfo">15 × 15</span>
+          </div>
+          <div class="info-row">
+            <span class="label">对手</span>
+            <span id="opponentStatus">未加入</span>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2>规则说明</h2>
+          <ul class="rules">
+            <li>联机：房主执黑先手，加入者执白。</li>
+            <li>双方轮流行动，每回合落子一次，先连成五子者胜（无禁手）。</li>
+            <li>画面上的数字统一表示“实际为黑棋的概率”：黑方棋子显示 90% / 70%，白方棋子显示 10% / 30%（对应白方 90% / 70%）；棋子圆圈内只写数字。</li>
+            <li>落子时只显示黑棋概率，不显示实际颜色；颜色由深到浅对应黑棋概率由高到低。</li>
+            <li>揭晓后棋子只显示实际黑白颜色，不显示文字；再落子后恢复概率显示。</li>
+            <li>出子限制（黑白各自独立）：同一方的两种棋子必须轮流下，首手可任选；黑方 90% ↔ 70% 轮流，白方 10% ↔ 30% 轮流。</li>
+            <li><strong>落子后不会自动换人</strong>：再点一次刚下的同一位置即确认结束回合、自动交给对方；或者点击“揭晓”立即判定。</li>
+            <li>轮到你时也可不落子直接“揭晓”（至少已落一子）；每次揭晓都会重新随机全盘实际颜色并判定胜负。</li>
+            <li>揭晓失败才换对方继续；若揭晓时对方已连五，对方获胜。</li>
+            <li>悔棋：仅最后落子者可悔棋；<strong>本局揭晓过的玩家不能再悔棋</strong>。</li>
+            <li>重新开始：任意一方点击后，双方同时重置对局。</li>
+          </ul>
+        </section>
+      </aside>
+
+      <section class="board-area">
+        <div class="board-meta">
+          <span id="boardMeta">15 × 15</span>
+          <span id="moveCount">已落子：0</span>
+        </div>
+        <div id="boardWrap" class="board-wrap">
+          <div id="board" class="board" aria-label="棋盘" role="grid"></div>
+        </div>
+        <div class="legend">
+          <span class="legend-item"><span class="dot prob90"></span>90%黑（深灰）</span>
+          <span class="legend-item"><span class="dot prob70b"></span>70%黑</span>
+          <span class="legend-item"><span class="dot prob70w"></span>30%黑</span>
+          <span class="legend-item"><span class="dot prob90w"></span>10%黑（浅灰）</span>
+          <span class="legend-item"><span class="dot black"></span>揭晓：实际黑</span>
+          <span class="legend-item"><span class="dot white"></span>揭晓：实际白</span>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <script src="main.js"></script>
+</body>
+</html>
