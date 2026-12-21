@@ -75,6 +75,7 @@ function publicState(room) {
     actualBoard: g.actualBoard,
     undoLocked: g.undoLocked,
     awaitingReveal: g.awaitingReveal,
+    lastMove: lastMove ? { r: lastMove.r, c: lastMove.c, owner: lastMove.owner, type: lastMove.type } : null,
     moveCount: g.history.length,
     canUndo: {
       black: !g.gameOver && !!lastMove && lastMove.owner === 'black' && !g.undoLocked.black,
@@ -374,7 +375,7 @@ function createApp() {
       case '/api/game/end-turn': {
         const seat = requirePlayingSeat(body);
         if (seat.error) return sendJson(res, 200, { ok: false, error: seat.error });
-        const result = gameLogic.endTurn(seat.room.game, seat.color);
+        const result = gameLogic.endTurn(seat.room.game, seat.color, body.r, body.c);
         if (!result.ok) return sendJson(res, 200, { ok: false, error: result.error });
         seat.room.notice = result.notice;
         broadcastState(seat.room);

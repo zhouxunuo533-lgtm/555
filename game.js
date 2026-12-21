@@ -45,7 +45,7 @@ function createGame(size) {
     revealed: false,
     actualBoard: null,
     undoLocked: { black: false, white: false },
-    // 当前玩家已落子、正在选择“揭晓”或“结束回合”时为 true；阻止同回合连续落子
+    // 当前玩家已落子、正在选择“揭晓”或“再点同一位置结束回合”时为 true；阻止同回合连续落子
     awaitingReveal: false,
   };
 }
@@ -70,7 +70,7 @@ function place(game, owner, r, c, type) {
     return { ok: false, error: '还没轮到你落子。' };
   }
   if (game.awaitingReveal) {
-    return { ok: false, error: '本回合你已落子，请先选择“揭晓”或“结束回合”。' };
+    return { ok: false, error: '本回合你已落子，请点击“揭晓”，或再点一次刚才的位置结束回合。' };
   }
   if (!Number.isInteger(r) || !Number.isInteger(c) || !inBounds(game, r, c)) {
     return { ok: false, error: '落子位置无效。' };
@@ -95,20 +95,20 @@ function place(game, owner, r, c, type) {
   game.board[r][c] = { owner, type };
   game.history.push({ r, c, owner, type, prevLastType });
   game.lastType[owner] = type;
-  // 落子后不立刻换人：由落子者选择“揭晓”或“结束回合”
+  // 落子后不立刻换人：由落子者选择“揭晓”或再点同一位置结束回合
   game.awaitingReveal = true;
   game.winner = null;
 
   return {
     ok: true,
     notice: {
-      text: playerName(owner) + '已落子，可选择“揭晓”或“结束回合”。',
+      text: playerName(owner) + '已落子，再点一次同一位置可结束回合，或点击“揭晓”。',
       kind: '',
     },
   };
 }
 
-function endTurn(game, actor) {
+function endTurn(game, actor, r, c) {
   if (!game || game.gameOver) {
     return { ok: false, error: '对局已结束。' };
   }
@@ -116,7 +116,14 @@ function endTurn(game, actor) {
     return { ok: false, error: '还没轮到你。' };
   }
   if (!game.awaitingReveal) {
-    return { ok: false, error: '请先落子，再选择“揭晓”或“结束回合”。' };
+    return { ok: false, error: '请先落子，再点同一位置结束回合，或点击“揭晓”。' };
+  }
+  const last = game.history[game.history.length - 1];
+  if (!last || last.owner !== actor) {
+    return { ok: false, error: '没有可结束的落子。' };
+  }
+  if (r !== last.r || c !== last.c) {
+    return { ok: false, error: '请再点一次刚才落子的同一位置来确认结束回合。' };
   }
   const opponent = otherPlayer(actor);
   game.awaitingReveal = false;
@@ -124,7 +131,7 @@ function endTurn(game, actor) {
   return {
     ok: true,
     notice: {
-      text: playerName(actor) + '选择不揭晓，轮到' + playerName(opponent) + '。',
+      text: playerName(actor) + '确认结束回合，轮到' + playerName(opponent) + '。',
       kind: '',
     },
   };
