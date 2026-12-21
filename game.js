@@ -55,11 +55,12 @@ function inBounds(game, r, c) {
 }
 
 function getAllowedTypes(game, owner) {
+  const t90 = owner === 'black' ? 'B90' : 'W90';
+  const t70 = owner === 'black' ? 'B70' : 'W70';
   const last = game.lastType[owner];
-  if (last && last.endsWith('90')) {
-    return [owner === 'black' ? 'B70' : 'W70'];
-  }
-  return owner === 'black' ? ['B90', 'B70'] : ['W90', 'W70'];
+  if (!last) return [t90, t70]; // 首手可任选
+  // 同一方的两种棋子必须严格轮流：90% 后只能 70%，70% 后只能 90%
+  return last.endsWith('90') ? [t70] : [t90];
 }
 
 function place(game, owner, r, c, type) {
@@ -83,7 +84,10 @@ function place(game, owner, r, c, type) {
   }
   const allowed = getAllowedTypes(game, owner);
   if (!allowed.includes(type)) {
-    return { ok: false, error: '你上手为 90%，本手必须下 70%。' };
+    const last = game.lastType[owner];
+    const lastText = last && last.endsWith('90') ? '90%' : '70%';
+    const needText = last && last.endsWith('90') ? '70%' : '90%';
+    return { ok: false, error: '两种棋子必须轮流下：你上手为 ' + lastText + '，本手必须下 ' + needText + '。' };
   }
 
   // 落子后清除上一次揭晓显示（失败揭晓留下的实际颜色仅用于展示）
