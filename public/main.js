@@ -28,8 +28,8 @@
   const choice70Title = document.getElementById('choice70Title');
   const choice70Desc = document.getElementById('choice70Desc');
   const choiceHintEl = document.getElementById('choiceHint');
+  const ruleNoteEl = document.getElementById('ruleNote');
   const revealBtn = document.getElementById('revealBtn');
-  const endTurnBtn = document.getElementById('endTurnBtn');
   const undoBtn = document.getElementById('undoBtn');
   const actionHintEl = document.getElementById('actionHint');
 
@@ -62,12 +62,23 @@
     return p === 'black' ? '黑方' : '白方';
   }
 
+  // 画面统一显示“实际为黑棋的概率”：B90=90%黑、B70=70%黑、W70=30%黑、W90=10%黑
+  const BLACK_PERCENT = {
+    B90: 90,
+    B70: 70,
+    W70: 30,
+    W90: 10,
+  };
+
   function typeLabel(type) {
-    return type.slice(1) + '%';
+    const percent = BLACK_PERCENT[type];
+    return percent === undefined ? '' : percent + '%黑';
   }
 
-  function typeFullName(owner, type) {
-    return type.slice(1) + '% ' + (owner === 'black' ? '黑棋' : '白棋');
+  function fillPieceLabel(pieceEl, type) {
+    const percent = BLACK_PERCENT[type];
+    if (percent === undefined) return;
+    pieceEl.textContent = percent + '%';
   }
 
   function loadSession() {
@@ -141,8 +152,18 @@
     return !!(canAct() && room.moveCount > 0);
   }
 
-  function canEndTurn() {
-    return !!(canAct() && room.awaitingReveal);
+  function pendingCell() {
+    if (!room || !room.awaitingReveal || !isMyTurn() || !room.lastMove) return null;
+    return room.lastMove;
+  }
+
+  function isPendingCell(r, c) {
+    const last = pendingCell();
+    return !!(last && last.r === r && last.c === c);
+  }
+
+  function canConfirmEnd(r, c) {
+    return !!(canAct() && isPendingCell(r, c));
   }
 
   function canUndo() {
@@ -465,9 +486,9 @@
     }
     if (room.awaitingReveal) {
       if (isMyTurn()) {
-        setMessage('你已落子：请点击“揭晓”判定，或点击“结束回合”交给对方。', '');
+        setMessage('你已落子：再点一次刚才落子的位置确认结束回合，或点击“揭晓”判定。', '');
       } else {
-        setMessage('对方已落子，等待对方选择“揭晓”或“结束回合”。', '');
+        setMessage('对方已落子，等待对方点击“揭晓”，或再点一次刚下的位置结束回合。', '');
       }
       return;
     }
@@ -520,16 +541,21 @@
       turnBadgeEl.className = 'turn-badge ' + shown;
     }
 
-    // Piece choice buttons always describe my side
+    // Piece choice buttons always describe my side; all labels show probability of actual black
     const isBlack = myColor === 'black';
     const pair = myTypePair();
     const allowed = allowedTypesForMe();
     const active = canPlace();
+    const pct90 = BLACK_PERCENT[pair.t90];
+    const pct70 = BLACK_PERCENT[pair.t70];
 
-    choice90Title.textContent = '90% ' + (isBlack ? '黑棋' : '白棋');
-    choice90Desc.textContent = '实际为' + (isBlack ? '黑色' : '白色') + '的概率 90%';
-    choice70Title.textContent = '70% ' + (isBlack ? '黑棋' : '白棋');
-    choice70Desc.textContent = '实际为' + (isBlack ? '黑色' : '白色') + '的概率 70%';
+    choice90Title.textContent = pct90 + '% 黑棋';
+    choice90Desc.textContent = '实际为黑棋的概率 ' + pct90 + '%';
+    choice70Title.textContent = pct70 + '% 黑棋';
+    choice70Desc.textContent = '实际为黑棋的概率 ' + pct70 + '%';
+    ruleNoteEl.textContent =
+      '规则：下完 ' + typeLabel(pair.t90) + ' 后下一手必须下 ' + typeLabel(pair.t70) +
+      '；下完 ' + typeLabel(pair.t70) + ' 后可任意选择。';
 
     choice90Btn.classList.toggle('selected', selectedType === pair.t90);
     choice70Btn.classList.toggle('selected', selectedType === pair.t70);
@@ -546,28 +572,26 @@
       choiceHintEl.textContent = '对局已结束，可点击“重新开始”。';
     } else if (room.awaitingReveal) {
       choiceHintEl.textContent = isMyTurn()
-        ? '你已落子，本回合不能再落子；请点击“揭晓”或“结束回合”。'
-        : '对方已落子，等待对方选择“揭晓”或“结束回合”。';
+        ? '你已落子，本回合不能再落子；再点一次刚下的位置结束回合，或点击“揭晓”。'
+        : '对方已落子，等待对方揭晓或再点一次结束回合。';
     } else if (!isMyTurn()) {
       choiceHintEl.textContent = '等待对方行动…';
     } else if (room.revealed) {
       choiceHintEl.textContent = '当前显示上次揭晓结果；落子将恢复概率显示，也可再次揭晓。';
     } else if (allowed.length === 1) {
-      choiceHintEl.textContent = '你上手为 90%，本手必须下 70%。';
+      choiceHintEl.textContent = '你上手下了 ' + typeLabel(room.lastType[myColor]) + '，本手必须下 ' + typeLabel(pair.t70) + '。';
     } else if (room.lastType[myColor] && room.lastType[myColor].endsWith('70')) {
-      choiceHintEl.textContent = '你上手为 70%，本手可任意选择。';
+      choiceHintEl.textContent = '你上手下了 ' + typeLabel(room.lastType[myColor]) + '，本手可任意选择。';
     } else {
-      choiceHintEl.textContent = '轮到你：可落子，也可直接点击“揭晓”。';
+      choiceHintEl.textContent = '轮到你：点击棋盘落子，也可直接点击“揭晓”。';
     }
 
     // Buttons
     revealBtn.disabled = !canReveal();
-    endTurnBtn.disabled = !canEndTurn();
     undoBtn.disabled = !canUndo();
     restartBtn.disabled = !canRestart();
 
     revealBtn.title = room.awaitingReveal ? '立即揭晓判定，失败则换对方。' : '随机全盘实际颜色并判定胜负。';
-    endTurnBtn.title = room.awaitingReveal ? '不揭晓，交给对方。' : '落子后才能选择结束回合。';
 
     if (room.gameOver) {
       undoBtn.title = '对局已结束，不能悔棋。';
@@ -589,14 +613,14 @@
       actionHintEl.textContent = '对局已结束，可点击“重新开始”。';
     } else if (room.awaitingReveal) {
       actionHintEl.textContent = isMyTurn()
-        ? '你已落子：可点击“揭晓”判定胜负，或点击“结束回合”交给对方。'
-        : '对方已落子，等待对方选择“揭晓”或“结束回合”。';
+        ? '再点一次刚下的同一位置确认结束回合；或点击“揭晓”判定胜负。'
+        : '对方已落子，等待对方选择“揭晓”或再点一次结束回合。';
     } else if (!isMyTurn()) {
       actionHintEl.textContent = '等待对方行动…';
     } else if (room.undoLocked[myColor]) {
-      actionHintEl.textContent = '你已在本局揭晓过，不能再悔棋；可落子，或直接点击“揭晓”。';
+      actionHintEl.textContent = '你已在本局揭晓过，不能再悔棋；可落子，落子后再点同一位置结束回合，或点击“揭晓”。';
     } else {
-      actionHintEl.textContent = '轮到你：可落子，也可直接点击“揭晓”；落子后还能选择揭晓或结束回合。';
+      actionHintEl.textContent = '轮到你：点击棋盘落子；再点同一位置结束回合，或点“揭晓”判定。';
     }
   }
 
@@ -618,6 +642,7 @@
     const winSet = new Set((room.winningLine || []).map((p) => p.r + ',' + p.c));
     const starSet = getStarPoints(size);
     const placeable = canPlace();
+    const pending = pendingCell();
 
     for (let r = 0; r < size; r++) {
       for (let c = 0; c < size; c++) {
@@ -644,12 +669,13 @@
         if (piece) {
           const pieceEl = document.createElement('span');
           pieceEl.className = 'piece';
+          const pendingHere = !!(pending && pending.r === r && pending.c === c);
 
           if (room.revealed && room.actualBoard && room.actualBoard[r][c]) {
             const actual = room.actualBoard[r][c];
             pieceEl.classList.add(actual === 'black' ? 'actual-black' : 'actual-white');
             pieceEl.textContent = actual === 'black' ? '黑' : '白';
-            pieceEl.title = `${playerName(piece.owner)}所下 ${typeFullName(piece.owner, piece.type)}，本次揭晓实际：${actual === 'black' ? '黑' : '白'}`;
+            pieceEl.title = `${playerName(piece.owner)}所下 ${typeLabel(piece.type)}，本次揭晓实际：${actual === 'black' ? '黑' : '白'}`;
           } else {
             const probClass = {
               B90: 'prob-b90',
@@ -658,13 +684,20 @@
               W90: 'prob-w90',
             }[piece.type] || (piece.owner === 'black' ? 'prob-b70' : 'prob-w70');
             pieceEl.classList.add(probClass);
-            pieceEl.textContent = typeLabel(piece.type);
-            pieceEl.title = `${playerName(piece.owner)} · ${typeFullName(piece.owner, piece.type)}（未揭晓）`;
+            fillPieceLabel(pieceEl, piece.type);
+            pieceEl.title = `${playerName(piece.owner)}所下 ${typeLabel(piece.type)}（未揭晓，实际为黑棋的概率 ${BLACK_PERCENT[piece.type]}%）`;
           }
 
           if (winSet.has(r + ',' + c)) pieceEl.classList.add('winning');
           cell.appendChild(pieceEl);
-          cell.disabled = true;
+          if (pendingHere) {
+            cell.classList.add('confirm-end');
+            cell.title = '再点一次这个位置：确认结束回合，交给对方';
+            cell.setAttribute('aria-label', `第${r + 1}行第${c + 1}列，再点一次结束回合`);
+            cell.disabled = false;
+          } else {
+            cell.disabled = true;
+          }
         } else if (placeable) {
           const hint = document.createElement('span');
           hint.className = 'hover-hint ' + (myColor === 'black' ? 'black' : 'white');
@@ -763,10 +796,17 @@
   boardEl.addEventListener('click', (e) => {
     const cell = e.target.closest('.cell');
     if (!cell || !boardEl.contains(cell)) return;
-    if (!canPlace()) return;
     const r = Number(cell.dataset.r);
     const c = Number(cell.dataset.c);
     if (Number.isNaN(r) || Number.isNaN(c) || !room) return;
+
+    // 落子后再次点击刚下的同一位置：确认结束回合，自动交给对方
+    if (canConfirmEnd(r, c)) {
+      sendAction('/api/game/end-turn', { r, c });
+      return;
+    }
+
+    if (!canPlace()) return;
     if (room.board[r] && room.board[r][c]) return;
     if (!selectedType) return;
     sendAction('/api/game/place', { r, c, type: selectedType });
@@ -791,11 +831,6 @@
   revealBtn.addEventListener('click', () => {
     if (!canReveal()) return;
     sendAction('/api/game/reveal');
-  });
-
-  endTurnBtn.addEventListener('click', () => {
-    if (!canEndTurn()) return;
-    sendAction('/api/game/end-turn');
   });
 
   undoBtn.addEventListener('click', () => {

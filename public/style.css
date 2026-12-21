@@ -353,7 +353,7 @@ h1 {
 
 .actions {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: 1fr 1fr;
   gap: 10px;
 }
 
@@ -549,9 +549,10 @@ h1 {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: clamp(8px, calc(var(--cell-size) * 0.29), 11px);
+  font-size: clamp(8px, calc(var(--cell-size) * 0.29), 12px);
   font-weight: 800;
   line-height: 1;
+  white-space: nowrap;
   box-shadow: 0 1px 3px rgba(0,0,0,0.25);
   border: 2px solid transparent;
 }
@@ -586,16 +587,38 @@ h1 {
   background: #111111;
   color: #f3f4f6;
   border-color: #000000;
+  font-size: clamp(9px, calc(var(--cell-size) * 0.34), 14px);
 }
 
 .piece.actual-white {
   background: #ffffff;
   color: #374151;
   border-color: #9ca3af;
+  font-size: clamp(9px, calc(var(--cell-size) * 0.34), 14px);
 }
 
 .piece.winning {
   box-shadow: 0 0 0 3px #ef4444, 0 1px 3px rgba(0,0,0,0.25);
+}
+
+/* 刚落下的棋子：再点一次同一位置即可结束回合 */
+.cell.confirm-end {
+  cursor: pointer;
+}
+
+.cell.confirm-end .piece {
+  z-index: 3;
+  box-shadow: 0 0 0 3px var(--accent), 0 0 0 6px rgba(47, 111, 237, 0.22), 0 1px 3px rgba(0,0,0,0.25);
+  animation: confirm-pulse 1.1s ease-in-out infinite;
+}
+
+@keyframes confirm-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 3px var(--accent), 0 0 0 5px rgba(47, 111, 237, 0.18), 0 1px 3px rgba(0,0,0,0.25);
+  }
+  50% {
+    box-shadow: 0 0 0 3px var(--accent), 0 0 0 9px rgba(47, 111, 237, 0.08), 0 1px 3px rgba(0,0,0,0.25);
+  }
 }
 
 .cell:hover .hover-hint {

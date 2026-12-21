@@ -86,17 +86,16 @@
               <span class="choice-desc" id="choice70Desc">实际为黑色的概率 70%</span>
             </button>
           </div>
-          <p class="rule-note" id="ruleNote">规则：下完 90% 后下一手必须下 70%；下完 70% 后可任意选择。</p>
+          <p class="rule-note" id="ruleNote">规则：下完 90% 棋子后下一手必须下 70% 棋子；下完 70% 棋子后可任意选择。</p>
         </section>
 
         <section class="card">
           <h2>操作</h2>
           <div class="actions">
             <button id="revealBtn" class="btn warn" type="button">揭晓</button>
-            <button id="endTurnBtn" class="btn primary" type="button">结束回合</button>
             <button id="undoBtn" class="btn" type="button">悔棋</button>
           </div>
-          <p class="hint small" id="actionHint">落子后可选择“揭晓”或“结束回合”；揭晓失败会换对方继续。</p>
+          <p class="hint small" id="actionHint">落子后：再点一次同一位置结束回合，或点“揭晓”判定。</p>
         </section>
 
         <section class="card">
@@ -120,10 +119,10 @@
           <ul class="rules">
             <li>联机：房主执黑先手，加入者执白。</li>
             <li>双方轮流行动，每回合落子一次，先连成五子者胜（无禁手）。</li>
-            <li>每方有 90% / 70% 两种棋子，数字表示实际为本方颜色的概率。</li>
-            <li>落子时只显示棋子类型，不显示实际颜色。</li>
-            <li>90% 后必须下 70%；70% 后可任意。</li>
-            <li><strong>落子后不会自动换人</strong>：由落子者选择“揭晓”或“结束回合”；选择“结束回合”才交给对方。</li>
+            <li>画面上的数字统一表示“实际为黑棋的概率”：黑方棋子显示 90% / 70%，白方棋子显示 10% / 30%（对应白方 90% / 70%）；棋子圆圈内只写数字。</li>
+            <li>落子时只显示黑棋概率，不显示实际颜色；颜色由深到浅对应黑棋概率由高到低。</li>
+            <li>出子限制（黑白各自独立）：下完 90% 棋子（黑方 90%黑 / 白方 10%黑）后，下一手必须下 70% 棋子（黑方 70%黑 / 白方 30%黑）；下完 70% 棋子后可任意；首手任意。</li>
+            <li><strong>落子后不会自动换人</strong>：再点一次刚下的同一位置即确认结束回合、自动交给对方；或者点击“揭晓”立即判定。</li>
             <li>轮到你时也可不落子直接“揭晓”（至少已落一子）；每次揭晓都会重新随机全盘实际颜色并判定胜负。</li>
             <li>揭晓失败才换对方继续；若揭晓时对方已连五，对方获胜。</li>
             <li>悔棋：仅最后落子者可悔棋；<strong>本局揭晓过的玩家不能再悔棋</strong>。</li>
@@ -141,10 +140,10 @@
           <div id="board" class="board" aria-label="棋盘" role="grid"></div>
         </div>
         <div class="legend">
-          <span class="legend-item"><span class="dot prob90"></span>90%黑棋（深灰）</span>
-          <span class="legend-item"><span class="dot prob70b"></span>70%黑棋</span>
-          <span class="legend-item"><span class="dot prob70w"></span>70%白棋</span>
-          <span class="legend-item"><span class="dot prob90w"></span>90%白棋（浅灰）</span>
+          <span class="legend-item"><span class="dot prob90"></span>90%黑（深灰）</span>
+          <span class="legend-item"><span class="dot prob70b"></span>70%黑</span>
+          <span class="legend-item"><span class="dot prob70w"></span>30%黑</span>
+          <span class="legend-item"><span class="dot prob90w"></span>10%黑（浅灰）</span>
           <span class="legend-item"><span class="dot black"></span>揭晓：实际黑</span>
           <span class="legend-item"><span class="dot white"></span>揭晓：实际白</span>
         </div>
