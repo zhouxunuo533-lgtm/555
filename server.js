@@ -74,10 +74,11 @@ function publicState(room) {
     revealed: g.revealed,
     actualBoard: g.actualBoard,
     undoLocked: g.undoLocked,
+    awaitingReveal: g.awaitingReveal,
     moveCount: g.history.length,
     canUndo: {
-      black: !!lastMove && lastMove.owner === 'black' && !g.undoLocked.black,
-      white: !!lastMove && lastMove.owner === 'white' && !g.undoLocked.white,
+      black: !g.gameOver && !!lastMove && lastMove.owner === 'black' && !g.undoLocked.black,
+      white: !g.gameOver && !!lastMove && lastMove.owner === 'white' && !g.undoLocked.white,
     },
     notice: room.notice,
   };
@@ -188,6 +189,24 @@ function createApp() {
     for (const color of ['black', 'white']) {
       const res = room.connections[color];
       if (res && !res.writableEnded) writeSse(res, 'state', state);
+    }
+  }
+
+  function dissolveRoom(room, leaverColor) {
+    clearCleanup(room);
+    rooms.delete(room.code);
+    for (const color of ['black', 'white']) {
+      const res = room.connections[color];
+      room.connections[color] = null;
+      if (room.players[color]) room.players[color].connected = false;
+      if (res && !res.writableEnded) {
+        writeSse(res, 'left', { reason: color === leaverColor ? 'self' : 'partner-left' });
+        try {
+          res.end();
+        } catch (_) {
+          // ignore
+        }
+      }
     }
   }
 
@@ -335,10 +354,27 @@ function createApp() {
         });
       }
 
+      case '/api/room/leave': {
+        const seat = authenticate(body);
+        if (seat.error) return sendJson(res, 200, { ok: false, error: seat.error });
+        dissolveRoom(seat.room, seat.color);
+        return sendJson(res, 200, { ok: true });
+      }
+
       case '/api/game/place': {
         const seat = requirePlayingSeat(body);
         if (seat.error) return sendJson(res, 200, { ok: false, error: seat.error });
         const result = gameLogic.place(seat.room.game, seat.color, body.r, body.c, body.type);
+        if (!result.ok) return sendJson(res, 200, { ok: false, error: result.error });
+        seat.room.notice = result.notice;
+        broadcastState(seat.room);
+        return sendJson(res, 200, { ok: true, state: publicState(seat.room) });
+      }
+
+      case '/api/game/end-turn': {
+        const seat = requirePlayingSeat(body);
+        if (seat.error) return sendJson(res, 200, { ok: false, error: seat.error });
+        const result = gameLogic.endTurn(seat.room.game, seat.color);
         if (!result.ok) return sendJson(res, 200, { ok: false, error: result.error });
         seat.room.notice = result.notice;
         broadcastState(seat.room);

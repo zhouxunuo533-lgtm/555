@@ -54,6 +54,7 @@
         <span class="room-chip">房间号 <strong id="roomCodeText">------</strong></span>
         <button id="copyRoomBtn" class="btn">复制房间号</button>
         <button id="restartBtn" class="btn primary">重新开始</button>
+        <button id="leaveRoomBtn" class="btn danger" type="button">退出房间</button>
       </div>
     </header>
 
@@ -92,9 +93,10 @@
           <h2>操作</h2>
           <div class="actions">
             <button id="revealBtn" class="btn warn" type="button">揭晓</button>
+            <button id="endTurnBtn" class="btn primary" type="button">结束回合</button>
             <button id="undoBtn" class="btn" type="button">悔棋</button>
           </div>
-          <p class="hint small" id="actionHint">只能当前回合玩家揭晓；揭晓失败会换对方继续。</p>
+          <p class="hint small" id="actionHint">落子后可选择“揭晓”或“结束回合”；揭晓失败会换对方继续。</p>
         </section>
 
         <section class="card">
@@ -117,12 +119,13 @@
           <h2>规则说明</h2>
           <ul class="rules">
             <li>联机：房主执黑先手，加入者执白。</li>
-            <li>双方轮流落子，先连成五子者胜（无禁手）。</li>
+            <li>双方轮流行动，每回合落子一次，先连成五子者胜（无禁手）。</li>
             <li>每方有 90% / 70% 两种棋子，数字表示实际为本方颜色的概率。</li>
             <li>落子时只显示棋子类型，不显示实际颜色。</li>
             <li>90% 后必须下 70%；70% 后可任意。</li>
-            <li>点击“揭晓”会重新随机全盘实际颜色并判定胜负。</li>
-            <li>揭晓失败则换对方继续；若揭晓时对方已连五，对方获胜。</li>
+            <li><strong>落子后不会自动换人</strong>：由落子者选择“揭晓”或“结束回合”；选择“结束回合”才交给对方。</li>
+            <li>轮到你时也可不落子直接“揭晓”（至少已落一子）；每次揭晓都会重新随机全盘实际颜色并判定胜负。</li>
+            <li>揭晓失败才换对方继续；若揭晓时对方已连五，对方获胜。</li>
             <li>悔棋：仅最后落子者可悔棋；<strong>本局揭晓过的玩家不能再悔棋</strong>。</li>
             <li>重新开始：任意一方点击后，双方同时重置对局。</li>
           </ul>

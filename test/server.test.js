@@ -33,6 +33,8 @@ function openSse(url) {
   const controller = new AbortController();
   const states = [];
   const waiters = new Set();
+  const lefts = [];
+  const leftWaiters = new Set();
   let closed = false;
 
   const done = fetch(url, { signal: controller.signal })
@@ -70,6 +72,21 @@ function openSse(url) {
             } catch (_) {
               // ignore
             }
+          } else if (event === 'left' && data) {
+            try {
+              const payload = JSON.parse(data);
+              lefts.push(payload);
+              for (const waiter of Array.from(leftWaiters)) {
+                const result = waiter.check(payload);
+                if (result) {
+                  leftWaiters.delete(waiter);
+                  clearTimeout(waiter.timer);
+                  waiter.resolve(payload);
+                }
+              }
+            } catch (_) {
+              // ignore
+            }
           }
         }
       }
@@ -81,6 +98,7 @@ function openSse(url) {
 
   return {
     states,
+    lefts,
     waitFor(predicate, timeout = 3000) {
       for (let i = states.length - 1; i >= 0; i--) {
         if (predicate(states[i])) return Promise.resolve(states[i]);
@@ -99,12 +117,34 @@ function openSse(url) {
         waiters.add(waiter);
       });
     },
+    waitForLeft(predicate, timeout = 3000) {
+      for (let i = lefts.length - 1; i >= 0; i--) {
+        if (predicate(lefts[i])) return Promise.resolve(lefts[i]);
+      }
+      return new Promise((resolve, reject) => {
+        const waiter = {
+          check(payload) {
+            return predicate(payload) ? true : null;
+          },
+          resolve,
+          timer: setTimeout(() => {
+            leftWaiters.delete(waiter);
+            reject(new Error('等待 SSE 离开事件超时'));
+          }, timeout),
+        };
+        leftWaiters.add(waiter);
+      });
+    },
     async close() {
       controller.abort();
       await done;
       for (const waiter of Array.from(waiters)) {
         clearTimeout(waiter.timer);
         waiters.delete(waiter);
+      }
+      for (const waiter of Array.from(leftWaiters)) {
+        clearTimeout(waiter.timer);
+        leftWaiters.delete(waiter);
       }
     },
   };
@@ -158,38 +198,69 @@ test('公网联机服务：创建/加入、落子同步、悔棋、揭晓后锁�
   // 白方不能先落子
   let r = await post(base, '/api/game/place', { code, token: whiteToken, r: 0, c: 0, type: 'W90' });
   assert.equal(r.data.ok, false);
-  // 黑方落子，双方都收到
+
+  // 黑方落子后不自动换人：仍是黑方回合，等待选择“揭晓”或“结束回合”
   r = await post(base, '/api/game/place', { code, token: blackToken, r: 0, c: 0, type: 'B90' });
   assert.equal(r.data.ok, true);
-  await blackSse.waitFor((s) => s.moveCount === 1 && s.board[0][0] && s.board[0][0].type === 'B90');
-  state = await whiteSse.waitFor((s) => s.moveCount === 1 && s.currentPlayer === 'white');
+  assert.equal(r.data.state.currentPlayer, 'black');
+  assert.equal(r.data.state.awaitingReveal, true);
+  await blackSse.waitFor((s) => s.moveCount === 1 && s.board[0][0] && s.board[0][0].type === 'B90' && s.currentPlayer === 'black' && s.awaitingReveal === true);
+  state = await whiteSse.waitFor((s) => s.moveCount === 1 && s.currentPlayer === 'black' && s.awaitingReveal === true);
   assert.equal(state.board[0][0].owner, 'black');
 
-  // 白方上手 W90 后强制 W70；黑方不能连下 90
+  // 本回合不能再落第二子；对方也不能抢着落子或结束回合
+  r = await post(base, '/api/game/place', { code, token: blackToken, r: 0, c: 1, type: 'B70' });
+  assert.equal(r.data.ok, false);
+  assert.match(r.data.error, /已落子/);
   r = await post(base, '/api/game/place', { code, token: whiteToken, r: 5, c: 0, type: 'W90' });
+  assert.equal(r.data.ok, false);
+  r = await post(base, '/api/game/end-turn', { code, token: whiteToken });
+  assert.equal(r.data.ok, false);
+
+  // 黑方选择结束回合，才轮到白方
+  r = await post(base, '/api/game/end-turn', { code, token: blackToken });
+  assert.equal(r.data.ok, true);
+  assert.equal(r.data.state.currentPlayer, 'white');
+  assert.equal(r.data.state.awaitingReveal, false);
+  await whiteSse.waitFor((s) => s.moveCount === 1 && s.currentPlayer === 'white' && s.awaitingReveal === false);
+
+  // 白方 W90 落子后同样停留本回合，结束回合后黑方不能连下 90
+  r = await post(base, '/api/game/place', { code, token: whiteToken, r: 5, c: 0, type: 'W90' });
+  assert.equal(r.data.ok, true);
+  assert.equal(r.data.state.currentPlayer, 'white');
+  assert.equal(r.data.state.awaitingReveal, true);
+  r = await post(base, '/api/game/end-turn', { code, token: whiteToken });
   assert.equal(r.data.ok, true);
   r = await post(base, '/api/game/place', { code, token: blackToken, r: 0, c: 1, type: 'B90' });
   assert.equal(r.data.ok, false);
   assert.match(r.data.error, /必须下 70%/);
   r = await post(base, '/api/game/place', { code, token: blackToken, r: 0, c: 1, type: 'B70' });
   assert.equal(r.data.ok, true);
-  await whiteSse.waitFor((s) => s.moveCount === 3 && s.board[0][1] && s.board[0][1].type === 'B70');
+  assert.equal(r.data.state.currentPlayer, 'black');
+  assert.equal(r.data.state.awaitingReveal, true);
+  await whiteSse.waitFor((s) => s.moveCount === 3 && s.board[0][1] && s.board[0][1].type === 'B70' && s.currentPlayer === 'black' && s.awaitingReveal === true);
 
-  // 悔棋：只有最后落子者可以；黑方悔棋后轮到黑方
+  // 悔棋：只有最后落子者可以；黑方悔棋后回到待落子状态
   r = await post(base, '/api/game/undo', { code, token: whiteToken });
   assert.equal(r.data.ok, false);
   r = await post(base, '/api/game/undo', { code, token: blackToken });
   assert.equal(r.data.ok, true);
   assert.equal(r.data.state.moveCount, 2);
   assert.equal(r.data.state.currentPlayer, 'black');
+  assert.equal(r.data.state.awaitingReveal, false);
   assert.equal(r.data.state.board[0][1], null);
-  await blackSse.waitFor((s) => s.moveCount === 2 && s.currentPlayer === 'black');
+  await blackSse.waitFor((s) => s.moveCount === 2 && s.currentPlayer === 'black' && s.awaitingReveal === false);
 
-  // 黑方揭晓（失败），显示实际颜色、换白方，且黑方本局不能再悔棋
+  // 黑方落子后不结束回合，直接由落子者揭晓（失败）：显示实际颜色、换白方，且黑方本局不能再悔棋
+  r = await post(base, '/api/game/place', { code, token: blackToken, r: 0, c: 1, type: 'B70' });
+  assert.equal(r.data.ok, true);
+  assert.equal(r.data.state.currentPlayer, 'black');
+  assert.equal(r.data.state.awaitingReveal, true);
   r = await post(base, '/api/game/reveal', { code, token: blackToken });
   assert.equal(r.data.ok, true);
   state = r.data.state;
   assert.equal(state.revealed, true);
+  assert.equal(state.awaitingReveal, false);
   assert.ok(state.actualBoard[0][0] === 'black' || state.actualBoard[0][0] === 'white');
   assert.equal(state.undoLocked.black, true);
   assert.equal(state.currentPlayer, 'white');
@@ -200,33 +271,42 @@ test('公网联机服务：创建/加入、落子同步、悔棋、揭晓后锁�
   assert.equal(r.data.ok, true);
   assert.equal(r.data.state.undoLocked.white, true);
   assert.equal(r.data.state.currentPlayer, 'black');
+  assert.equal(r.data.state.awaitingReveal, false);
 
-  // 黑方落子、白方落子、黑方再落子：让黑方成为最后落子者；黑方已揭晓过，不能悔棋
-  r = await post(base, '/api/game/place', { code, token: blackToken, r: 0, c: 1, type: 'B70' });
-  assert.equal(r.data.ok, true);
-  assert.equal(r.data.state.revealed, false, '落子后恢复概率显示');
-  r = await post(base, '/api/game/place', { code, token: whiteToken, r: 4, c: 4, type: 'W70' });
-  assert.equal(r.data.ok, true);
+  // 黑方落子 -> 结束回合 -> 白方落子 -> 结束回合 -> 黑方再落子：让黑方成为最后落子者；黑方已揭晓过，不能悔棋
   r = await post(base, '/api/game/place', { code, token: blackToken, r: 0, c: 2, type: 'B90' });
   assert.equal(r.data.ok, true);
+  assert.equal(r.data.state.revealed, false, '落子后恢复概率显示');
+  assert.equal(r.data.state.awaitingReveal, true);
+  r = await post(base, '/api/game/end-turn', { code, token: blackToken });
+  assert.equal(r.data.ok, true);
+  r = await post(base, '/api/game/place', { code, token: whiteToken, r: 4, c: 4, type: 'W70' });
+  assert.equal(r.data.ok, true);
+  assert.equal(r.data.state.awaitingReveal, true);
+  r = await post(base, '/api/game/end-turn', { code, token: whiteToken });
+  assert.equal(r.data.ok, true);
+  r = await post(base, '/api/game/place', { code, token: blackToken, r: 0, c: 3, type: 'B70' });
+  assert.equal(r.data.ok, true);
   const beforeUndo = r.data.state;
-  assert.equal(beforeUndo.moveCount, 5);
-  assert.equal(beforeUndo.currentPlayer, 'white');
+  assert.equal(beforeUndo.moveCount, 6);
+  assert.equal(beforeUndo.currentPlayer, 'black');
+  assert.equal(beforeUndo.awaitingReveal, true);
   assert.equal(beforeUndo.canUndo.black, false);
   r = await post(base, '/api/game/undo', { code, token: blackToken });
   assert.equal(r.data.ok, false);
   assert.match(r.data.error, /揭晓过/);
   assert.equal(r.data.state, undefined);
-  await whiteSse.waitFor((s) => s.moveCount === 5 && s.board[0][2] && s.board[0][2].type === 'B90');
+  await whiteSse.waitFor((s) => s.moveCount === 6 && s.board[0][3] && s.board[0][3].type === 'B70');
 
-  // 重新开始重置棋盘和悔棋锁定（任意一方可点）
+  // 重新开始重置棋盘、待决定状态和悔棋锁定（任意一方可点）
   r = await post(base, '/api/game/restart', { code, token: whiteToken });
   assert.equal(r.data.ok, true);
   assert.equal(r.data.state.moveCount, 0);
   assert.equal(r.data.state.currentPlayer, 'black');
+  assert.equal(r.data.state.awaitingReveal, false);
   assert.equal(r.data.state.undoLocked.black, false);
   assert.equal(r.data.state.undoLocked.white, false);
-  await blackSse.waitFor((s) => s.moveCount === 0 && s.undoLocked.black === false);
+  await blackSse.waitFor((s) => s.moveCount === 0 && s.undoLocked.black === false && s.awaitingReveal === false);
 
   // 黑方断线 -> 白方看到掉线；重连 -> 恢复在线并可继续
   await blackSse.close();
@@ -250,4 +330,41 @@ test('公网联机服务：创建/加入、落子同步、悔棋、揭晓后锁�
     type: 'B90',
   });
   assert.equal(badAction.data.ok, false);
+
+  // 任意一方退出房间：房间解散，双方都收到离开事件，旧房间号失效
+  const leave = await post(base, '/api/room/leave', { code, token: whiteToken });
+  assert.equal(leave.data.ok, true);
+  assert.equal(leave.data.room, undefined);
+  await whiteSse.waitForLeft((e) => e.reason === 'self');
+  await blackAgain.waitForLeft((e) => e.reason === 'partner-left');
+  assert.equal(app.rooms.has(code), false);
+
+  const reconnectAfterLeave = await post(base, '/api/room/reconnect', { code, token: blackToken });
+  assert.equal(reconnectAfterLeave.data.ok, false);
+  const joinAfterLeave = await post(base, '/api/room/join', { code });
+  assert.equal(joinAfterLeave.data.ok, false);
+  const leaveAgain = await post(base, '/api/room/leave', { code, token: whiteToken });
+  assert.equal(leaveAgain.data.ok, false);
+});
+
+test('等待中的房主可以退出房间', async (t) => {
+  const app = await startServer();
+  const sse = [];
+  t.after(async () => {
+    for (const s of sse) await s.close();
+    await app.close();
+  });
+  const { base } = app;
+
+  const created = await post(base, '/api/room/create', { size: 9 });
+  const code = created.data.code;
+  const token = created.data.token;
+  const hostSse = openSse(`${base}/api/events?code=${code}&token=${token}`);
+  sse.push(hostSse);
+  await hostSse.waitFor((s) => s.players.black.connected && !s.players.white.joined);
+
+  const leave = await post(base, '/api/room/leave', { code, token });
+  assert.equal(leave.data.ok, true);
+  await hostSse.waitForLeft((e) => e.reason === 'self');
+  assert.equal(app.rooms.has(code), false);
 });

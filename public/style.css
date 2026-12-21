@@ -111,6 +111,14 @@ body {
   font-weight: 600;
 }
 
+.lobby-error.info {
+  color: #047857;
+}
+
+.lobby-error.warn {
+  color: #b45309;
+}
+
 .lobby-note {
   margin: 6px 0 0;
   color: var(--muted);
@@ -345,7 +353,7 @@ h1 {
 
 .actions {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
 }
 
@@ -387,6 +395,16 @@ h1 {
 
 .btn.warn:hover:not(:disabled) {
   background: #ffedd5;
+}
+
+.btn.danger {
+  background: #fff;
+  border-color: #fca5a5;
+  color: #b91c1c;
+}
+
+.btn.danger:hover:not(:disabled) {
+  background: #fef2f2;
 }
 
 .setting-row {
@@ -540,27 +558,27 @@ h1 {
 
 /* Hidden pieces: color by probability of being black (dark -> light) */
 .piece.prob-b90 {
-  background: #2b2b2b;
-  color: #f5f5f5;
-  border-color: #111111;
+  background: #1f2937;
+  color: #f9fafb;
+  border-color: #111827;
 }
 
 .piece.prob-b70 {
-  background: #666666;
+  background: #4b5563;
   color: #ffffff;
-  border-color: #444444;
+  border-color: #374151;
 }
 
 .piece.prob-w70 {
-  background: #b5b5b5;
-  color: #1f2937;
-  border-color: #8a8a8a;
+  background: #d1d5db;
+  color: #111827;
+  border-color: #6b7280;
 }
 
 .piece.prob-w90 {
-  background: #e6e6e6;
-  color: #1f2937;
-  border-color: #b0b0b0;
+  background: #f9fafb;
+  color: #111827;
+  border-color: #9ca3af;
 }
 
 /* Revealed actual colors override probability styling */
@@ -637,10 +655,10 @@ h1 {
 
 .dot.black { background: #111111; border-color: #000; }
 .dot.white { background: #ffffff; }
-.dot.prob90 { background: #2b2b2b; border-color: #111; }
-.dot.prob70b { background: #666666; border-color: #444; }
-.dot.prob70w { background: #b5b5b5; border-color: #8a8a8a; }
-.dot.prob90w { background: #e6e6e6; border-color: #b0b0b0; }
+.dot.prob90 { background: #1f2937; border-color: #111827; }
+.dot.prob70b { background: #4b5563; border-color: #374151; }
+.dot.prob70w { background: #d1d5db; border-color: #6b7280; }
+.dot.prob90w { background: #f9fafb; border-color: #9ca3af; }
 
 @media (max-width: 1100px) {
   .main {

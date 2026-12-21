@@ -45,6 +45,8 @@ function createGame(size) {
     revealed: false,
     actualBoard: null,
     undoLocked: { black: false, white: false },
+    // 当前玩家已落子、正在选择“揭晓”或“结束回合”时为 true；阻止同回合连续落子
+    awaitingReveal: false,
   };
 }
 
@@ -66,6 +68,9 @@ function place(game, owner, r, c, type) {
   }
   if (owner !== game.currentPlayer) {
     return { ok: false, error: '还没轮到你落子。' };
+  }
+  if (game.awaitingReveal) {
+    return { ok: false, error: '本回合你已落子，请先选择“揭晓”或“结束回合”。' };
   }
   if (!Number.isInteger(r) || !Number.isInteger(c) || !inBounds(game, r, c)) {
     return { ok: false, error: '落子位置无效。' };
@@ -90,13 +95,36 @@ function place(game, owner, r, c, type) {
   game.board[r][c] = { owner, type };
   game.history.push({ r, c, owner, type, prevLastType });
   game.lastType[owner] = type;
-  game.currentPlayer = otherPlayer(owner);
+  // 落子后不立刻换人：由落子者选择“揭晓”或“结束回合”
+  game.awaitingReveal = true;
   game.winner = null;
 
   return {
     ok: true,
     notice: {
-      text: playerName(game.currentPlayer) + '回合，请落子或揭晓。',
+      text: playerName(owner) + '已落子，可选择“揭晓”或“结束回合”。',
+      kind: '',
+    },
+  };
+}
+
+function endTurn(game, actor) {
+  if (!game || game.gameOver) {
+    return { ok: false, error: '对局已结束。' };
+  }
+  if (actor !== game.currentPlayer) {
+    return { ok: false, error: '还没轮到你。' };
+  }
+  if (!game.awaitingReveal) {
+    return { ok: false, error: '请先落子，再选择“揭晓”或“结束回合”。' };
+  }
+  const opponent = otherPlayer(actor);
+  game.awaitingReveal = false;
+  game.currentPlayer = opponent;
+  return {
+    ok: true,
+    notice: {
+      text: playerName(actor) + '选择不揭晓，轮到' + playerName(opponent) + '。',
       kind: '',
     },
   };
@@ -172,6 +200,7 @@ function reveal(game, actor, randomInt = crypto.randomInt) {
   game.actualBoard = actual;
   game.revealed = true;
   game.winningLine = [];
+  game.awaitingReveal = false;
 
   if (revealerLine) {
     game.gameOver = true;
@@ -216,6 +245,9 @@ function undo(game, actor) {
   if (!game) {
     return { ok: false, error: '对局不存在。' };
   }
+  if (game.gameOver) {
+    return { ok: false, error: '对局已结束，不能悔棋。' };
+  }
   if (game.undoLocked[actor]) {
     return { ok: false, error: '你已在本局揭晓过，不能再悔棋。' };
   }
@@ -231,6 +263,7 @@ function undo(game, actor) {
   game.board[last.r][last.c] = null;
   game.currentPlayer = last.owner;
   game.lastType[last.owner] = last.prevLastType;
+  game.awaitingReveal = false;
   game.gameOver = false;
   game.winner = null;
   game.winningLine = [];
@@ -256,6 +289,7 @@ module.exports = {
   createGame,
   getAllowedTypes,
   place,
+  endTurn,
   reveal,
   undo,
   findFiveInARow,

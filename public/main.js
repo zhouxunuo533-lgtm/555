@@ -15,6 +15,7 @@
   const roomCodeTextEl = document.getElementById('roomCodeText');
   const copyRoomBtn = document.getElementById('copyRoomBtn');
   const restartBtn = document.getElementById('restartBtn');
+  const leaveRoomBtn = document.getElementById('leaveRoomBtn');
 
   const turnBadgeEl = document.getElementById('turnBadge');
   const roleBadgeEl = document.getElementById('roleBadge');
@@ -28,6 +29,7 @@
   const choice70Desc = document.getElementById('choice70Desc');
   const choiceHintEl = document.getElementById('choiceHint');
   const revealBtn = document.getElementById('revealBtn');
+  const endTurnBtn = document.getElementById('endTurnBtn');
   const undoBtn = document.getElementById('undoBtn');
   const actionHintEl = document.getElementById('actionHint');
 
@@ -127,16 +129,24 @@
     return !!(room && myColor && room.currentPlayer === myColor);
   }
 
-  function canInteract() {
+  function canAct() {
     return !!(room && !isWaiting() && bothConnected() && !room.gameOver && isMyTurn());
   }
 
+  function canPlace() {
+    return !!(canAct() && !room.awaitingReveal);
+  }
+
   function canReveal() {
-    return !!(canInteract() && room.moveCount > 0);
+    return !!(canAct() && room.moveCount > 0);
+  }
+
+  function canEndTurn() {
+    return !!(canAct() && room.awaitingReveal);
   }
 
   function canUndo() {
-    return !!(room && !isWaiting() && bothConnected() && room.canUndo && room.canUndo[myColor]);
+    return !!(room && !isWaiting() && bothConnected() && !room.gameOver && room.canUndo && room.canUndo[myColor]);
   }
 
   function canRestart() {
@@ -250,6 +260,23 @@
       applyRoomState(state, null);
     });
 
+    es.addEventListener('left', (ev) => {
+      if (eventSource !== es) return;
+      let data = {};
+      try {
+        data = JSON.parse(ev.data || '{}');
+      } catch (_) {
+        data = {};
+      }
+      const isSelf = data && data.reason === 'self';
+      clearSession();
+      closeEventStream();
+      showLobby(
+        isSelf ? '你已退出房间。' : '对方已退出房间，房间已解散。',
+        isSelf ? 'info' : 'warn'
+      );
+    });
+
     es.onerror = () => {
       if (eventSource !== es) return;
       try {
@@ -267,7 +294,7 @@
   }
 
   // ---------- Lobby ----------
-  function showLobby(errorText) {
+  function showLobby(messageText, kind) {
     closeEventStream();
     clearReconnectTimer();
     room = null;
@@ -277,7 +304,8 @@
     actionPending = false;
     appEl.classList.add('hidden');
     lobbyEl.classList.remove('hidden');
-    lobbyErrorEl.textContent = errorText || '';
+    lobbyErrorEl.textContent = messageText || '';
+    lobbyErrorEl.className = 'lobby-error' + (kind ? ' ' + kind : '');
   }
 
   function setLobbyBusy(busy) {
@@ -351,6 +379,31 @@
     render();
   }
 
+  async function onLeaveRoom() {
+    if (!room) return;
+    const session = loadSession();
+    if (!session || session.code !== room.code) {
+      clearSession();
+      showLobby('');
+      return;
+    }
+    if (!window.confirm('退出后房间会解散，双方都会回到大厅。确定退出吗？')) return;
+
+    try {
+      const res = await api('/api/room/leave', { code: session.code, token: session.token });
+      clearSession();
+      closeEventStream();
+      if (res && res.ok) {
+        showLobby('你已退出房间。', 'info');
+      } else {
+        showLobby(((res && res.error) ? res.error + '，' : '') + '已返回大厅。', 'error');
+      }
+    } catch (_) {
+      localError = '网络异常，退出失败，请重试。';
+      renderMessage();
+    }
+  }
+
   // ---------- Actions ----------
   async function sendAction(pathname, payload) {
     if (actionPending || !room) return;
@@ -410,6 +463,14 @@
       setMessage(localError, 'warn');
       return;
     }
+    if (room.awaitingReveal) {
+      if (isMyTurn()) {
+        setMessage('你已落子：请点击“揭晓”判定，或点击“结束回合”交给对方。', '');
+      } else {
+        setMessage('对方已落子，等待对方选择“揭晓”或“结束回合”。', '');
+      }
+      return;
+    }
     if (room.notice && room.notice.text) {
       setMessage(room.notice.text, room.notice.kind || '');
       return;
@@ -463,7 +524,7 @@
     const isBlack = myColor === 'black';
     const pair = myTypePair();
     const allowed = allowedTypesForMe();
-    const active = canInteract();
+    const active = canPlace();
 
     choice90Title.textContent = '90% ' + (isBlack ? '黑棋' : '白棋');
     choice90Desc.textContent = '实际为' + (isBlack ? '黑色' : '白色') + '的概率 90%';
@@ -483,6 +544,10 @@
       choiceHintEl.textContent = '等待对方重新连接。';
     } else if (room.gameOver) {
       choiceHintEl.textContent = '对局已结束，可点击“重新开始”。';
+    } else if (room.awaitingReveal) {
+      choiceHintEl.textContent = isMyTurn()
+        ? '你已落子，本回合不能再落子；请点击“揭晓”或“结束回合”。'
+        : '对方已落子，等待对方选择“揭晓”或“结束回合”。';
     } else if (!isMyTurn()) {
       choiceHintEl.textContent = '等待对方行动…';
     } else if (room.revealed) {
@@ -492,15 +557,21 @@
     } else if (room.lastType[myColor] && room.lastType[myColor].endsWith('70')) {
       choiceHintEl.textContent = '你上手为 70%，本手可任意选择。';
     } else {
-      choiceHintEl.textContent = '你可任选一种棋子落子，或点击揭晓。';
+      choiceHintEl.textContent = '轮到你：可落子，也可直接点击“揭晓”。';
     }
 
     // Buttons
     revealBtn.disabled = !canReveal();
+    endTurnBtn.disabled = !canEndTurn();
     undoBtn.disabled = !canUndo();
     restartBtn.disabled = !canRestart();
 
-    if (room.undoLocked[myColor]) {
+    revealBtn.title = room.awaitingReveal ? '立即揭晓判定，失败则换对方。' : '随机全盘实际颜色并判定胜负。';
+    endTurnBtn.title = room.awaitingReveal ? '不揭晓，交给对方。' : '落子后才能选择结束回合。';
+
+    if (room.gameOver) {
+      undoBtn.title = '对局已结束，不能悔棋。';
+    } else if (room.undoLocked[myColor]) {
       undoBtn.title = '你已在本局揭晓过，不能再悔棋。';
     } else if (room.moveCount === 0) {
       undoBtn.title = '还没有落子。';
@@ -516,10 +587,16 @@
       actionHintEl.textContent = '等待双方连接稳定后可用。';
     } else if (room.gameOver) {
       actionHintEl.textContent = '对局已结束，可点击“重新开始”。';
+    } else if (room.awaitingReveal) {
+      actionHintEl.textContent = isMyTurn()
+        ? '你已落子：可点击“揭晓”判定胜负，或点击“结束回合”交给对方。'
+        : '对方已落子，等待对方选择“揭晓”或“结束回合”。';
+    } else if (!isMyTurn()) {
+      actionHintEl.textContent = '等待对方行动…';
     } else if (room.undoLocked[myColor]) {
-      actionHintEl.textContent = '你已在本局揭晓过，不能再悔棋；只能当前回合玩家揭晓。';
+      actionHintEl.textContent = '你已在本局揭晓过，不能再悔棋；可落子，或直接点击“揭晓”。';
     } else {
-      actionHintEl.textContent = '只能当前回合玩家揭晓；揭晓失败会换对方继续；悔棋只能撤最后一手。';
+      actionHintEl.textContent = '轮到你：可落子，也可直接点击“揭晓”；落子后还能选择揭晓或结束回合。';
     }
   }
 
@@ -540,7 +617,7 @@
 
     const winSet = new Set((room.winningLine || []).map((p) => p.r + ',' + p.c));
     const starSet = getStarPoints(size);
-    const canPlace = canInteract();
+    const placeable = canPlace();
 
     for (let r = 0; r < size; r++) {
       for (let c = 0; c < size; c++) {
@@ -588,7 +665,7 @@
           if (winSet.has(r + ',' + c)) pieceEl.classList.add('winning');
           cell.appendChild(pieceEl);
           cell.disabled = true;
-        } else if (canPlace) {
+        } else if (placeable) {
           const hint = document.createElement('span');
           hint.className = 'hover-hint ' + (myColor === 'black' ? 'black' : 'white');
           cell.appendChild(hint);
@@ -686,7 +763,7 @@
   boardEl.addEventListener('click', (e) => {
     const cell = e.target.closest('.cell');
     if (!cell || !boardEl.contains(cell)) return;
-    if (!canInteract()) return;
+    if (!canPlace()) return;
     const r = Number(cell.dataset.r);
     const c = Number(cell.dataset.c);
     if (Number.isNaN(r) || Number.isNaN(c) || !room) return;
@@ -696,7 +773,7 @@
   });
 
   choice90Btn.addEventListener('click', () => {
-    if (!canInteract()) return;
+    if (!canPlace()) return;
     const pair = myTypePair();
     if (!allowedTypesForMe().includes(pair.t90)) return;
     selectedType = pair.t90;
@@ -704,7 +781,7 @@
   });
 
   choice70Btn.addEventListener('click', () => {
-    if (!canInteract()) return;
+    if (!canPlace()) return;
     const pair = myTypePair();
     if (!allowedTypesForMe().includes(pair.t70)) return;
     selectedType = pair.t70;
@@ -716,6 +793,11 @@
     sendAction('/api/game/reveal');
   });
 
+  endTurnBtn.addEventListener('click', () => {
+    if (!canEndTurn()) return;
+    sendAction('/api/game/end-turn');
+  });
+
   undoBtn.addEventListener('click', () => {
     if (!canUndo()) return;
     sendAction('/api/game/undo');
@@ -725,6 +807,8 @@
     if (!canRestart()) return;
     sendAction('/api/game/restart');
   });
+
+  leaveRoomBtn.addEventListener('click', onLeaveRoom);
 
   window.addEventListener('resize', () => {
     if (room) renderBoard();
