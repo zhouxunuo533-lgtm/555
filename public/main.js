@@ -117,8 +117,8 @@
     if (!room || !myColor) return [];
     const pair = myTypePair();
     const last = room.lastType[myColor];
-    if (last && last.endsWith('90')) return [pair.t70];
-    return [pair.t90, pair.t70];
+    if (!last) return [pair.t90, pair.t70]; // 首手可任选
+    return last.endsWith('90') ? [pair.t70] : [pair.t90];
   }
 
   function ensureSelection() {
@@ -554,8 +554,7 @@
     choice70Title.textContent = pct70 + '% 黑棋';
     choice70Desc.textContent = '实际为黑棋的概率 ' + pct70 + '%';
     ruleNoteEl.textContent =
-      '规则：下完 ' + typeLabel(pair.t90) + ' 后下一手必须下 ' + typeLabel(pair.t70) +
-      '；下完 ' + typeLabel(pair.t70) + ' 后可任意选择。';
+      '规则：' + typeLabel(pair.t90) + ' 和 ' + typeLabel(pair.t70) + ' 必须轮流下（首手可任选）。';
 
     choice90Btn.classList.toggle('selected', selectedType === pair.t90);
     choice70Btn.classList.toggle('selected', selectedType === pair.t70);
@@ -579,11 +578,10 @@
     } else if (room.revealed) {
       choiceHintEl.textContent = '当前显示上次揭晓结果；落子将恢复概率显示，也可再次揭晓。';
     } else if (allowed.length === 1) {
-      choiceHintEl.textContent = '你上手下了 ' + typeLabel(room.lastType[myColor]) + '，本手必须下 ' + typeLabel(pair.t70) + '。';
-    } else if (room.lastType[myColor] && room.lastType[myColor].endsWith('70')) {
-      choiceHintEl.textContent = '你上手下了 ' + typeLabel(room.lastType[myColor]) + '，本手可任意选择。';
+      choiceHintEl.textContent =
+        '你上手下了 ' + typeLabel(room.lastType[myColor]) + '，本手必须下 ' + typeLabel(allowed[0]) + '（两种棋轮流下）。';
     } else {
-      choiceHintEl.textContent = '轮到你：点击棋盘落子，也可直接点击“揭晓”。';
+      choiceHintEl.textContent = '轮到你：首手可任选一种棋子，也可直接点击“揭晓”。';
     }
 
     // Buttons
@@ -674,7 +672,6 @@
           if (room.revealed && room.actualBoard && room.actualBoard[r][c]) {
             const actual = room.actualBoard[r][c];
             pieceEl.classList.add(actual === 'black' ? 'actual-black' : 'actual-white');
-            pieceEl.textContent = actual === 'black' ? '黑' : '白';
             pieceEl.title = `${playerName(piece.owner)}所下 ${typeLabel(piece.type)}，本次揭晓实际：${actual === 'black' ? '黑' : '白'}`;
           } else {
             const probClass = {
