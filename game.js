@@ -1,0 +1,262 @@
+'use strict';
+
+const crypto = require('crypto');
+
+const MIN_SIZE = 9;
+const MAX_SIZE = 25;
+
+const TYPE_OWNER = {
+  B90: 'black',
+  B70: 'black',
+  W90: 'white',
+  W70: 'white',
+};
+
+// 实际为“黑色”的概率
+const PROB_BLACK = {
+  B90: 0.9,
+  B70: 0.7,
+  W90: 0.1,
+  W70: 0.3,
+};
+
+function otherPlayer(p) {
+  return p === 'black' ? 'white' : 'black';
+}
+
+function playerName(p) {
+  return p === 'black' ? '黑方' : '白方';
+}
+
+function makeEmptyBoard(size) {
+  return Array.from({ length: size }, () => Array(size).fill(null));
+}
+
+function createGame(size) {
+  return {
+    size,
+    board: makeEmptyBoard(size),
+    currentPlayer: 'black',
+    lastType: { black: null, white: null },
+    history: [],
+    gameOver: false,
+    winner: null,
+    winningLine: [],
+    revealed: false,
+    actualBoard: null,
+    undoLocked: { black: false, white: false },
+  };
+}
+
+function inBounds(game, r, c) {
+  return r >= 0 && r < game.size && c >= 0 && c < game.size;
+}
+
+function getAllowedTypes(game, owner) {
+  const last = game.lastType[owner];
+  if (last && last.endsWith('90')) {
+    return [owner === 'black' ? 'B70' : 'W70'];
+  }
+  return owner === 'black' ? ['B90', 'B70'] : ['W90', 'W70'];
+}
+
+function place(game, owner, r, c, type) {
+  if (!game || game.gameOver) {
+    return { ok: false, error: '对局已结束。' };
+  }
+  if (owner !== game.currentPlayer) {
+    return { ok: false, error: '还没轮到你落子。' };
+  }
+  if (!Number.isInteger(r) || !Number.isInteger(c) || !inBounds(game, r, c)) {
+    return { ok: false, error: '落子位置无效。' };
+  }
+  if (game.board[r][c]) {
+    return { ok: false, error: '该位置已有棋子。' };
+  }
+  if (typeof type !== 'string' || !Object.prototype.hasOwnProperty.call(TYPE_OWNER, type) || TYPE_OWNER[type] !== owner) {
+    return { ok: false, error: '棋子类型无效。' };
+  }
+  const allowed = getAllowedTypes(game, owner);
+  if (!allowed.includes(type)) {
+    return { ok: false, error: '你上手为 90%，本手必须下 70%。' };
+  }
+
+  // 落子后清除上一次揭晓显示（失败揭晓留下的实际颜色仅用于展示）
+  game.revealed = false;
+  game.actualBoard = null;
+  game.winningLine = [];
+
+  const prevLastType = game.lastType[owner];
+  game.board[r][c] = { owner, type };
+  game.history.push({ r, c, owner, type, prevLastType });
+  game.lastType[owner] = type;
+  game.currentPlayer = otherPlayer(owner);
+  game.winner = null;
+
+  return {
+    ok: true,
+    notice: {
+      text: playerName(game.currentPlayer) + '回合，请落子或揭晓。',
+      kind: '',
+    },
+  };
+}
+
+function findFiveInARow(actual, color, size) {
+  const dirs = [
+    [0, 1],  // 横
+    [1, 0],  // 竖
+    [1, 1],  // 主斜
+    [1, -1], // 副斜
+  ];
+
+  for (let r = 0; r < size; r++) {
+    for (let c = 0; c < size; c++) {
+      if (actual[r][c] !== color) continue;
+      for (const [dr, dc] of dirs) {
+        const pr = r - dr;
+        const pc = c - dc;
+        if (pr >= 0 && pr < size && pc >= 0 && pc < size && actual[pr][pc] === color) continue;
+
+        const line = [{ r, c }];
+        let nr = r + dr;
+        let nc = c + dc;
+        while (nr >= 0 && nr < size && nc >= 0 && nc < size && actual[nr][nc] === color) {
+          line.push({ r: nr, c: nc });
+          nr += dr;
+          nc += dc;
+        }
+        if (line.length >= 5) {
+          return line.slice(0, 5);
+        }
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * 揭晓：每次重新随机全盘实际颜色并判定。
+ * @param {object} game
+ * @param {'black'|'white'} actor 揭晓方（必须是当前回合玩家）
+ * @param {(min:number, max:number)=>number} randomInt 可注入随机函数，便于测试
+ */
+function reveal(game, actor, randomInt = crypto.randomInt) {
+  if (!game || game.gameOver) {
+    return { ok: false, error: '对局已结束。' };
+  }
+  if (actor !== game.currentPlayer) {
+    return { ok: false, error: '只有当前回合玩家可以揭晓。' };
+  }
+  if (game.history.length === 0) {
+    return { ok: false, error: '至少落一子后才能揭晓。' };
+  }
+
+  // 揭晓过的人本局不能再悔棋（即便揭晓失败也生效）
+  game.undoLocked[actor] = true;
+
+  const actual = makeEmptyBoard(game.size);
+  for (let r = 0; r < game.size; r++) {
+    for (let c = 0; c < game.size; c++) {
+      const piece = game.board[r][c];
+      if (!piece) continue;
+      const pBlack = PROB_BLACK[piece.type];
+      actual[r][c] = randomInt(0, 1000) < pBlack * 1000 ? 'black' : 'white';
+    }
+  }
+
+  const opponent = otherPlayer(actor);
+  const revealerLine = findFiveInARow(actual, actor, game.size);
+  const opponentLine = findFiveInARow(actual, opponent, game.size);
+
+  game.actualBoard = actual;
+  game.revealed = true;
+  game.winningLine = [];
+
+  if (revealerLine) {
+    game.gameOver = true;
+    game.winner = actor;
+    game.winningLine = revealerLine;
+    return {
+      ok: true,
+      notice: {
+        text: '揭晓成功！' + playerName(actor) + '连成五子，获得胜利。',
+        kind: 'win',
+      },
+    };
+  }
+
+  if (opponentLine) {
+    game.gameOver = true;
+    game.winner = opponent;
+    game.winningLine = opponentLine;
+    return {
+      ok: true,
+      notice: {
+        text: '揭晓结果：' + playerName(opponent) + '已连成五子，' + playerName(opponent) + '获胜。',
+        kind: 'win',
+      },
+    };
+  }
+
+  // 揭晓失败：显示本次随机结果，换对方继续
+  game.gameOver = false;
+  game.winner = null;
+  game.currentPlayer = opponent;
+  return {
+    ok: true,
+    notice: {
+      text: '揭晓失败：未发现五连（已显示本次随机实际颜色）。换' + playerName(opponent) + '继续，落子后将恢复概率显示。',
+      kind: 'warn',
+    },
+  };
+}
+
+function undo(game, actor) {
+  if (!game) {
+    return { ok: false, error: '对局不存在。' };
+  }
+  if (game.undoLocked[actor]) {
+    return { ok: false, error: '你已在本局揭晓过，不能再悔棋。' };
+  }
+  if (game.history.length === 0) {
+    return { ok: false, error: '没有可悔棋的落子。' };
+  }
+  const last = game.history[game.history.length - 1];
+  if (last.owner !== actor) {
+    return { ok: false, error: '只能由最后一步落子者悔棋。' };
+  }
+
+  game.history.pop();
+  game.board[last.r][last.c] = null;
+  game.currentPlayer = last.owner;
+  game.lastType[last.owner] = last.prevLastType;
+  game.gameOver = false;
+  game.winner = null;
+  game.winningLine = [];
+  game.revealed = false;
+  game.actualBoard = null;
+
+  return {
+    ok: true,
+    notice: {
+      text: '已悔棋一步，轮到' + playerName(last.owner) + '。',
+      kind: '',
+    },
+  };
+}
+
+module.exports = {
+  MIN_SIZE,
+  MAX_SIZE,
+  TYPE_OWNER,
+  PROB_BLACK,
+  otherPlayer,
+  playerName,
+  createGame,
+  getAllowedTypes,
+  place,
+  reveal,
+  undo,
+  findFiveInARow,
+};

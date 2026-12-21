@@ -1,0 +1,14 @@
+{
+  "name": "prob-gomoku",
+  "version": "1.0.0",
+  "private": true,
+  "description": "概率五子棋 - 公网双人联机版（零依赖）",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
