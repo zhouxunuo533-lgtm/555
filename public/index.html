@@ -126,7 +126,8 @@
             <li><strong>落子后不会自动换人</strong>：再点一次刚下的同一位置即确认结束回合、自动交给对方；或者点击“揭晓”立即判定。</li>
             <li>轮到你时也可不落子直接“揭晓”（至少已落一子）；每次揭晓都会重新随机全盘实际颜色并判定胜负。</li>
             <li>揭晓失败才换对方继续；若揭晓时对方已连五，对方获胜。</li>
-            <li>悔棋：仅最后落子者可悔棋；<strong>本局揭晓过的玩家不能再悔棋</strong>。</li>
+            <li><strong>上一手标记</strong>：棋盘上带<strong>黄色小圆点</strong>的棋子就是上一手的位置，双方都能看到。</li>
+            <li><strong>悔棋</strong>：只有当刚落下的棋子呈<strong>蓝色待确认</strong>时，刚落子的一方才可以悔棋；再点同一位置结束回合、揭晓或对局结束后都不能悔棋；本局揭晓过的玩家也不能悔棋。</li>
             <li>重新开始：任意一方点击后，双方同时重置对局。</li>
           </ul>
         </section>
@@ -145,6 +146,7 @@
           <span class="legend-item"><span class="dot prob70b"></span>70%黑</span>
           <span class="legend-item"><span class="dot prob70w"></span>30%黑</span>
           <span class="legend-item"><span class="dot prob90w"></span>10%黑（浅灰）</span>
+          <span class="legend-item"><span class="dot lastmove"></span>黄点：上一手（双方可见）</span>
           <span class="legend-item"><span class="dot black"></span>揭晓：实际黑</span>
           <span class="legend-item"><span class="dot white"></span>揭晓：实际白</span>
         </div>

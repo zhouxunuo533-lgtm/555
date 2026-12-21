@@ -167,7 +167,8 @@
   }
 
   function canUndo() {
-    return !!(room && !isWaiting() && bothConnected() && !room.gameOver && room.canUndo && room.canUndo[myColor]);
+    // 悔棋只在刚落子、棋子处于蓝色待确认状态时开放
+    return !!(canAct() && room.awaitingReveal && room.canUndo && room.canUndo[myColor]);
   }
 
   function canRestart() {
@@ -486,9 +487,10 @@
     }
     if (room.awaitingReveal) {
       if (isMyTurn()) {
-        setMessage('你已落子：再点一次刚才落子的位置确认结束回合，或点击“揭晓”判定。', '');
+        const undoText = room.undoLocked[myColor] ? '你已揭晓过，不能悔棋；' : '现在可以悔棋；';
+        setMessage('你已落子（蓝色待确认）：' + undoText + '再点一次刚才落子的位置确认结束回合，或点击“揭晓”判定。', '');
       } else {
-        setMessage('对方已落子，等待对方点击“揭晓”，或再点一次刚下的位置结束回合。', '');
+        setMessage('对方已落子（蓝色待确认），等待对方悔棋、点击“揭晓”，或再点一次刚下的位置结束回合。', '');
       }
       return;
     }
@@ -570,9 +572,13 @@
     } else if (room.gameOver) {
       choiceHintEl.textContent = '对局已结束，可点击“重新开始”。';
     } else if (room.awaitingReveal) {
-      choiceHintEl.textContent = isMyTurn()
-        ? '你已落子，本回合不能再落子；再点一次刚下的位置结束回合，或点击“揭晓”。'
-        : '对方已落子，等待对方揭晓或再点一次结束回合。';
+      if (isMyTurn()) {
+        choiceHintEl.textContent = room.undoLocked[myColor]
+          ? '你已落子，本回合不能再落子；你已揭晓过，不能悔棋；再点一次刚下的位置结束回合，或点击“揭晓”。'
+          : '你已落子，本回合不能再落子；现在可以悔棋，或再点一次刚下的位置结束回合，或点击“揭晓”。';
+      } else {
+        choiceHintEl.textContent = '对方已落子，等待对方悔棋、揭晓或再点一次结束回合。';
+      }
     } else if (!isMyTurn()) {
       choiceHintEl.textContent = '等待对方行动…';
     } else if (room.revealed) {
@@ -597,10 +603,14 @@
       undoBtn.title = '你已在本局揭晓过，不能再悔棋。';
     } else if (room.moveCount === 0) {
       undoBtn.title = '还没有落子。';
-    } else if (!room.canUndo[myColor]) {
-      undoBtn.title = '只能由最后一步落子者悔棋。';
+    } else if (room.awaitingReveal && isMyTurn()) {
+      undoBtn.title = '撤销刚才这一手（仅刚落子、棋子处于蓝色待确认时可用）。';
+    } else if (room.awaitingReveal) {
+      undoBtn.title = '对方刚落下棋子，只有落子的一方可以悔棋。';
+    } else if (room.lastMove && room.lastMove.owner === myColor) {
+      undoBtn.title = '只有刚落子、棋子仍是蓝色待确认时才能悔棋；结束回合后不能悔棋。';
     } else {
-      undoBtn.title = '撤销最后一手落子。';
+      undoBtn.title = '只有刚落子、棋子仍是蓝色待确认时才能悔棋。';
     }
 
     if (waiting) {
@@ -610,9 +620,13 @@
     } else if (room.gameOver) {
       actionHintEl.textContent = '对局已结束，可点击“重新开始”。';
     } else if (room.awaitingReveal) {
-      actionHintEl.textContent = isMyTurn()
-        ? '再点一次刚下的同一位置确认结束回合；或点击“揭晓”判定胜负。'
-        : '对方已落子，等待对方选择“揭晓”或再点一次结束回合。';
+      if (isMyTurn()) {
+        actionHintEl.textContent = room.undoLocked[myColor]
+          ? '你已揭晓过，不能悔棋；再点一次刚下的同一位置确认结束回合，或点击“揭晓”判定胜负。'
+          : '现在可以悔棋；或再点一次刚下的同一位置确认结束回合，或点击“揭晓”判定胜负。';
+      } else {
+        actionHintEl.textContent = '对方已落子，等待对方悔棋、结束回合或“揭晓”。';
+      }
     } else if (!isMyTurn()) {
       actionHintEl.textContent = '等待对方行动…';
     } else if (room.undoLocked[myColor]) {
@@ -641,6 +655,7 @@
     const starSet = getStarPoints(size);
     const placeable = canPlace();
     const pending = pendingCell();
+    const lastMove = room.lastMove;
 
     for (let r = 0; r < size; r++) {
       for (let c = 0; c < size; c++) {
@@ -668,6 +683,7 @@
           const pieceEl = document.createElement('span');
           pieceEl.className = 'piece';
           const pendingHere = !!(pending && pending.r === r && pending.c === c);
+          const lastMoveHere = !!(lastMove && lastMove.r === r && lastMove.c === c);
 
           if (room.revealed && room.actualBoard && room.actualBoard[r][c]) {
             const actual = room.actualBoard[r][c];
@@ -687,13 +703,29 @@
 
           if (winSet.has(r + ',' + c)) pieceEl.classList.add('winning');
           cell.appendChild(pieceEl);
+
+          // 上一手标记：双方都能看到，直到下一手落子或悔棋
+          if (lastMoveHere) {
+            cell.classList.add('last-move');
+            const marker = document.createElement('span');
+            marker.className = 'last-move-marker';
+            marker.setAttribute('aria-hidden', 'true');
+            cell.appendChild(marker);
+          }
+
           if (pendingHere) {
             cell.classList.add('confirm-end');
-            cell.title = '再点一次这个位置：确认结束回合，交给对方';
-            cell.setAttribute('aria-label', `第${r + 1}行第${c + 1}列，再点一次结束回合`);
+            cell.title = lastMoveHere
+              ? '上一手（蓝色待确认）：再点一次这个位置确认结束回合，交给对方；现在也可以悔棋'
+              : '再点一次这个位置：确认结束回合，交给对方';
+            cell.setAttribute('aria-label', `第${r + 1}行第${c + 1}列，上一手，再点一次结束回合`);
             cell.disabled = false;
           } else {
             cell.disabled = true;
+            if (lastMoveHere) {
+              cell.title = `上一手：${playerName(piece.owner)}所下 ${typeLabel(piece.type)}（双方可见）`;
+              cell.setAttribute('aria-label', `第${r + 1}行第${c + 1}列，上一手`);
+            }
           }
         } else if (placeable) {
           const hint = document.createElement('span');
