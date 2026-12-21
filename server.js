@@ -52,6 +52,8 @@ function publicState(room) {
   const g = room.game;
   const lastMove = g.history.length > 0 ? g.history[g.history.length - 1] : null;
 
+  // 悔棋只在刚落子、棋子处于蓝色待确认状态（awaitingReveal）时开放
+  const canUndoNow = g.awaitingReveal && !g.gameOver && !!lastMove;
   return {
     code: room.code,
     size: room.size,
@@ -78,8 +80,8 @@ function publicState(room) {
     lastMove: lastMove ? { r: lastMove.r, c: lastMove.c, owner: lastMove.owner, type: lastMove.type } : null,
     moveCount: g.history.length,
     canUndo: {
-      black: !g.gameOver && !!lastMove && lastMove.owner === 'black' && !g.undoLocked.black,
-      white: !g.gameOver && !!lastMove && lastMove.owner === 'white' && !g.undoLocked.white,
+      black: !!(canUndoNow && lastMove.owner === 'black' && !g.undoLocked.black),
+      white: !!(canUndoNow && lastMove.owner === 'white' && !g.undoLocked.white),
     },
     notice: room.notice,
   };

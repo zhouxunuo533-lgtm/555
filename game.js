@@ -269,6 +269,9 @@ function undo(game, actor) {
   if (last.owner !== actor) {
     return { ok: false, error: '只能由最后一步落子者悔棋。' };
   }
+  if (!game.awaitingReveal || game.currentPlayer !== actor) {
+    return { ok: false, error: '只有刚落子、棋子处于蓝色待确认状态时才能悔棋；结束回合后不能悔棋。' };
+  }
 
   game.history.pop();
   game.board[last.r][last.c] = null;
